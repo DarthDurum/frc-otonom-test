@@ -234,7 +234,7 @@ header p{margin:0;color:var(--muted);font-size:15px;flex:1 1 320px}
 /* Tek ekran düzeni: geniş ve yeterince yüksek ekranlarda sayfa kaymaz, her şey bir bakışta görünür */
 @media (min-width:1000px) and (min-height:560px){
   body{height:100vh;height:100dvh;overflow:hidden;display:grid;gap:10px;padding:0 12px 12px;
-    grid-template-columns:minmax(0,.95fr) minmax(0,1.25fr) minmax(250px,290px);
+    grid-template-columns:minmax(0,.85fr) minmax(0,1.45fr) minmax(240px,275px);
     grid-template-rows:auto auto minmax(0,1fr) auto;
     grid-template-areas:"h h h" "stage code tele" "stage code side" "deck code side"}
   .work,.lower{display:contents}
@@ -278,8 +278,8 @@ header p{margin:0;color:var(--muted);font-size:15px;flex:1 1 320px}
   .ptabs button{min-height:30px;font-size:14px}
   .pane{flex:1;min-height:0;overflow:auto}
   .log{max-height:none;overflow:visible}
-  .log li button{padding:5px 6px;min-height:0;grid-template-columns:64px minmax(0,1fr)}
-  .log .t{font-size:12px}
+  .log li button{padding:5px 6px;min-height:0;grid-template-columns:72px minmax(0,1fr)}
+  .log .t{font-size:11.5px;white-space:nowrap}
   .log .d{font-size:13.5px;line-height:1.3}
   .log .d small{font-size:12px}
   .set{gap:6px 10px;font-size:13px}
@@ -773,7 +773,7 @@ function fitCode() {
   const box = $('codeBox'), set = v => { box.style.setProperty('--fs', v + 'px'); sizeTa(); };
   let fs = 14; set(fs);
   while (box.scrollHeight > box.clientHeight + 1 && fs > 11) { fs -= 0.5; set(fs); }
-  if (box.scrollHeight > box.clientHeight + 1) set(12.5);
+  if (box.scrollHeight > box.clientHeight + 1) set(12);
 }
 new ResizeObserver(() => fitCode()).observe($('codeBox'));
 document.querySelectorAll('.ptabs button').forEach(b => b.addEventListener('click', () => {
