@@ -1,0 +1,965 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>FRC otonom test tezgâhı</title>
+<meta name="claude:search" content="Bir FRC robotunun WPILib Java otonom kodunu okuyup 3D sahada oynatan bir simülatör. Kişi kodu düzenler, zaman çizelgesinde ileri geri sarar, kol açısını ve sürüş gücünü izler. Alüminyum gri arayüz, turuncu oynatma imleci ve tank şasili, kollu 3D robot modeli. Robot kodu görselleştirici, otonom test aracı.">
+<meta property="og:title" content="FRC otonom test tezgâhı">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600&family=Geist+Mono:wght@400;500&display=swap">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#e9eaec,#141517);--panel:light-dark(#f7f7f8,#1c1d20);--ink:light-dark(#0e0f10,#eceef0);--muted:light-dark(#5a6068,#9399a1);--line:light-dark(#cdd0d4,#2c2e33);--pt:#ff4f00;--blue:#2b63d9;--red:#d4343f;--ok:light-dark(#1d7a45,#4cc27f);--codebg:light-dark(#ffffff,#17181a);--sel:light-dark(#ffe3d4,#3a2418)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+[hidden]{display:none!important}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Geist,system-ui,sans-serif;overflow-x:clip}
+button,input,select{font:inherit;color:inherit}
+button{cursor:pointer;border:1px solid var(--line);background:var(--panel);border-radius:6px;min-height:40px;padding:0 14px}
+button:focus-visible,input:focus-visible,textarea:focus-visible,select:focus-visible{outline:2px solid var(--pt);outline-offset:2px}
+h1,h2{font-weight:500;margin:0;line-height:1.05}
+.mono{font-family:"Geist Mono",ui-monospace,monospace}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+
+<style>
+header{display:flex;flex-wrap:wrap;align-items:end;gap:8px 24px;padding:18px 20px 14px;max-width:1600px;margin:0 auto}
+header h1{font-size:clamp(28px,4vw,44px);letter-spacing:-.02em}
+header p{margin:0;color:var(--muted);font-size:15px;flex:1 1 320px}
+.stat{display:flex;gap:18px;flex-wrap:wrap;font-size:14px;color:var(--muted)}
+.stat b{color:var(--ink);font-weight:500;font-size:20px;display:block;line-height:1.1}
+.stat .warn b{color:var(--pt)}
+</style>
+<header>
+  <h1>Otonom test tezgâhı</h1>
+  <p>TankRobot'un otonom kodu 3D sahada. Kodu sağda değiştir, robot aynı anda yeni koda göre hareket eder.</p>
+  <div class="stat">
+    <span><b id="sTotal">–</b>toplam süre</span>
+    <span><b id="sSteps">–</b>adım</span>
+    <span id="sWarnWrap"><b id="sWarn">–</b>uyarı</span>
+  </div>
+</header>
+
+<style>
+.work{display:grid;grid-template-columns:minmax(0,1.55fr) minmax(0,1fr);gap:14px;padding:0 20px;max-width:1600px;margin:0 auto}
+.stage{position:relative;border-radius:10px;overflow:hidden;background:#20242a;min-height:420px;height:min(62vh,640px)}
+#view{position:absolute;inset:0;width:100%;height:100%;display:block;touch-action:none}
+.hud{position:absolute;left:14px;top:12px;right:14px;display:flex;justify-content:space-between;gap:12px;pointer-events:none;color:#fff;text-shadow:0 1px 3px rgba(0,0,0,.6)}
+.clock{font:500 44px/1 "Geist Mono",monospace;letter-spacing:-.03em}
+.clock small{font-size:16px;opacity:.75;margin-left:4px}
+.now{font-size:16px;max-width:30ch;text-align:right}
+.now span{display:block;font-size:13px;opacity:.8}
+.cams{position:absolute;left:12px;bottom:12px;display:flex;gap:6px;flex-wrap:wrap}
+.cams button{background:rgba(20,22,26,.72);color:#fff;border-color:rgba(255,255,255,.18);backdrop-filter:blur(6px)}
+.cams button[aria-pressed=true]{background:#fff;color:#111}
+.loading{position:absolute;inset:0;display:grid;place-items:center;color:#d9dde2;font-size:15px}
+.bump{position:absolute;right:12px;bottom:12px;background:var(--pt);color:#fff;border-radius:6px;padding:8px 12px;font-size:14px;max-width:min(320px,60%);display:none}
+@media(max-width:900px){.work{grid-template-columns:minmax(0,1fr)}.stage{height:56vh;min-height:340px}}
+</style>
+<main class="work">
+  <section class="stage" aria-label="3D saha görünümü">
+    <div class="loading" id="loading">3D sahne yükleniyor…</div>
+    <canvas id="view"></canvas>
+    <div class="hud">
+      <div class="clock" id="clock">0,00<small>sn</small></div>
+      <div class="now" id="now">Hazır<span>Oynatmak için boşluk tuşu</span></div>
+    </div>
+    <div class="cams" role="group" aria-label="Kamera">
+      <button data-cam="follow" aria-pressed="true">Takip</button>
+      <button data-cam="top" aria-pressed="false">Üstten</button>
+      <button data-cam="side" aria-pressed="false">Yandan</button>
+      <button data-cam="free" aria-pressed="false">Serbest</button>
+    </div>
+    <div class="bump" id="bump"></div>
+  </section>
+
+<style>
+.editor{display:flex;flex-direction:column;background:var(--panel);border:1px solid var(--line);border-radius:10px;overflow:hidden;height:min(62vh,640px);min-height:420px}
+.tabs{display:flex;align-items:center;gap:4px;padding:6px;border-bottom:1px solid var(--line);flex-wrap:wrap}
+.tabs button{border:0;background:none;min-height:36px;padding:0 12px;font-family:"Geist Mono",monospace;font-size:14px;color:var(--muted);border-radius:5px}
+.tabs button[aria-selected=true]{background:var(--bg);color:var(--ink)}
+.tabs .sp{flex:1}
+.tabs .reset{font-family:Geist,sans-serif;color:var(--muted);font-size:14px}
+.code{position:relative;flex:1;overflow:auto;background:var(--codebg);font:13.5px/21px "Geist Mono",monospace}
+.code-in{position:relative;min-width:100%;width:max-content;padding:10px 16px 40px 0}
+.hl,.code textarea{margin:0;padding:0 0 0 52px;font:inherit;white-space:pre;tab-size:4}
+.hl div{position:relative;min-height:21px;padding-right:16px}
+.hl div::before{content:attr(data-n);position:absolute;left:-44px;width:34px;text-align:right;color:var(--muted);opacity:.6}
+.hl div.on{background:var(--sel);box-shadow:inset 3px 0 var(--pt)}
+.hl div.done::before{content:'✓ ' attr(data-n);color:var(--ok);opacity:1}
+.hl div.cst{background:light-dark(#e3ecff,#1d2a45);box-shadow:inset 3px 0 var(--blue)}
+.hl div.on::before{color:var(--pt);opacity:1}
+.hl div.bad{background:light-dark(#fff1c2,#3b3317)}
+.code textarea{position:absolute;inset:10px 0 40px 0;width:100%;height:calc(100% - 50px);background:transparent;color:transparent;caret-color:var(--ink);border:0;resize:none;outline:none;overflow:hidden}
+.code textarea::selection{background:rgba(255,79,0,.25);color:transparent}
+.k{color:light-dark(#7a2fb5,#c792ea)}.n{color:light-dark(#0b6b8a,#7fd3f0)}.s{color:light-dark(#1d7a45,#9ccf7c)}.c{color:var(--muted);font-style:italic}.m{color:light-dark(#b5420b,#ffa26b)}
+.parse{padding:8px 14px;border-top:1px solid var(--line);font-size:14px;color:var(--muted)}
+.parse.err{color:var(--pt)}
+@media(max-width:900px){.editor{height:520px}}
+</style>
+  <section class="editor" aria-label="Robot kodu">
+    <div class="tabs" role="tablist">
+      <button role="tab" aria-selected="true" data-file="autos">Autos.java</button>
+      <button role="tab" aria-selected="false" data-file="consts">Constants.java</button>
+      <span class="sp"></span>
+      <button class="reset" id="resetCode">Orijinal koda dön</button>
+    </div>
+    <div class="code" id="codeBox">
+      <div class="code-in">
+        <div class="hl" id="hl" aria-hidden="true"></div>
+        <textarea id="ta" spellcheck="false" autocapitalize="off" autocomplete="off" aria-label="Java kodu"></textarea>
+      </div>
+    </div>
+    <div class="parse" id="parse">Kod okunuyor…</div>
+  </section>
+</main>
+
+<style>
+.deck{max-width:1600px;margin:14px auto 0;padding:0 20px}
+.ctrl{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.ctrl .play{background:var(--ink);color:var(--bg);border-color:var(--ink);min-width:110px;font-weight:500}
+.speed{display:flex;border:1px solid var(--line);border-radius:6px;overflow:hidden}
+.speed button{border:0;border-radius:0;min-width:52px;background:var(--panel)}
+.speed button[aria-pressed=true]{background:var(--ink);color:var(--bg)}
+.ctrl .hint{color:var(--muted);font-size:14px;margin-left:auto}
+.scale{position:relative;margin-top:12px;padding-top:22px;user-select:none;touch-action:none;cursor:pointer}
+.ticks{position:absolute;top:0;left:88px;right:0;height:20px;font:12.5px "Geist Mono",monospace;color:var(--muted)}
+.ticks span{position:absolute;transform:translateX(-50%)}
+.lane{display:grid;grid-template-columns:80px minmax(0,1fr);gap:8px;align-items:center;margin-bottom:6px}
+.lane b{font-weight:500;font-size:14px;color:var(--muted)}
+.track{position:relative;height:38px;background:var(--panel);border:1px solid var(--line);border-radius:6px;overflow:hidden}
+.blk{position:absolute;top:3px;bottom:3px;border-radius:4px;font-size:12.5px;line-height:30px;padding:0 6px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:#fff}
+.blk.drive{background:#3b4450}.blk.turn{background:#6a5acd}.blk.wait{background:transparent;color:var(--muted);border:1px dashed var(--line)}.blk.arm{background:var(--blue)}.blk.climb{background:#2c8a5a}.blk.unknown{background:#9a7b12}
+.blk.on{outline:2px solid var(--pt);outline-offset:-2px}
+.head{position:absolute;top:0;bottom:0;width:2px;background:var(--pt);pointer-events:none;left:88px}
+.head::before{content:"";position:absolute;top:0;left:-6px;border:7px solid transparent;border-top:9px solid var(--pt)}
+.limit{position:absolute;top:22px;bottom:0;width:0;border-left:2px dashed var(--red);pointer-events:none}
+</style>
+<section class="deck" aria-label="Zaman çizelgesi">
+  <div class="ctrl">
+    <button class="play" id="play">Oynat</button>
+    <button id="restart">Başa sar</button>
+    <div class="speed" role="group" aria-label="Hız">
+      <button data-sp="0.5" aria-pressed="false">0,5×</button>
+      <button data-sp="1" aria-pressed="true">1×</button>
+      <button data-sp="2" aria-pressed="false">2×</button>
+    </div>
+    <span class="hint">Çizelgeye tıklayıp sürükleyerek sar · ← → 0,1 sn</span>
+  </div>
+  <div class="scale" id="scale">
+    <div class="ticks" id="ticks"></div>
+    <div class="lane"><b>Şasi</b><div class="track" id="laneDrive"></div></div>
+    <div class="lane"><b>Kol</b><div class="track" id="laneArm"></div></div>
+    <div class="lane" id="laneClimbRow" hidden><b>Tırmanma</b><div class="track" id="laneClimb"></div></div>
+    <div class="limit" id="limit" title="Otonom süresi"></div>
+    <div class="head" id="head"></div>
+  </div>
+</section>
+
+<style>
+.lower{display:grid;grid-template-columns:minmax(0,1.2fr) minmax(0,1fr) minmax(0,1fr);gap:14px;max-width:1600px;margin:18px auto 40px;padding:0 20px}
+.lower h2{font-size:22px;margin-bottom:10px}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:16px}
+.read{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px 16px;margin-bottom:12px}
+.read div{font-size:13px;color:var(--muted)}
+.read b{display:block;font:500 24px/1.1 "Geist Mono",monospace;color:var(--ink)}
+.read b.pt{color:var(--pt)}
+#chart{width:100%;height:150px;display:block}
+.legend{font-size:13px;color:var(--muted);margin-top:6px}
+.legend i{display:inline-block;width:18px;height:0;border-top:2px solid var(--pt);vertical-align:middle;margin:0 4px 0 10px}
+.legend i.d{border-top:2px dashed var(--muted)}
+.pw{display:grid;grid-template-columns:44px minmax(0,1fr) 56px;gap:8px;align-items:center;font-size:14px;margin-top:6px}
+.bar{position:relative;height:14px;background:var(--bg);border-radius:3px}
+.bar::after{content:"";position:absolute;left:50%;top:-2px;bottom:-2px;border-left:1px solid var(--line)}
+.bar i{position:absolute;top:0;bottom:0;background:var(--ink);border-radius:3px}
+.log{list-style:none;margin:0;padding:0;max-height:330px;overflow:auto}
+.log li button{display:grid;grid-template-columns:72px minmax(0,1fr);gap:8px;width:100%;text-align:left;border:0;border-radius:6px;background:none;padding:8px;min-height:44px;align-items:start}
+.log li button:hover{background:var(--bg)}
+.log li.on button{background:var(--sel)}
+.log .t{font:13px/1.5 "Geist Mono",monospace;color:var(--muted)}
+.log .d{font-size:15px}
+.log .d small{display:block;color:var(--muted);font-size:13px}
+.log li.w .d{color:var(--pt)}
+.set{display:grid;grid-template-columns:minmax(0,1fr) 92px;gap:8px 12px;align-items:center;font-size:14px}
+.set input{width:100%;min-height:40px;border:1px solid var(--line);border-radius:6px;background:var(--bg);padding:0 8px;font-size:16px}
+.note{font-size:13px;color:var(--muted);margin:12px 0 0}
+@media(max-width:1100px){.lower{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}.lower .card:first-child{grid-column:1/-1}}
+@media(max-width:700px){.lower{grid-template-columns:minmax(0,1fr)}.read b{font-size:20px}}
+</style>
+<section class="lower">
+  <div class="card">
+    <h2>Telemetri</h2>
+    <div class="read">
+      <div><b class="pt" id="rArm">0°</b>kol açısı</div>
+      <div><b id="rArmT">0°</b>kol hedefi</div>
+      <div><b id="rHead">0°</b>robot yönü</div>
+      <div><b id="rX">0,00</b>X (m)</div>
+      <div><b id="rY">0,00</b>Y (m)</div>
+      <div><b id="rV">0,0</b>hız (m/s)</div>
+    </div>
+    <canvas id="chart" aria-label="Kol açısı grafiği"></canvas>
+    <div class="legend">Kol açısı zamana göre<i></i>gerçek<i class="d"></i>hedef</div>
+    <div class="pw"><span>Sol</span><div class="bar"><i id="bL"></i></div><span class="mono" id="vL">0%</span></div>
+    <div class="pw"><span>Sağ</span><div class="bar"><i id="bR"></i></div><span class="mono" id="vR">0%</span></div>
+  </div>
+  <div class="card">
+    <h2>Adımlar</h2>
+    <ul class="log" id="log"></ul>
+  </div>
+  <div class="card">
+    <h2>Robot ve saha</h2>
+    <div class="set">
+      <label for="cMax">Tam güçte şasi hızı (m/s)</label><input id="cMax" type="number" step="0.1" min="0.5" max="6">
+      <label for="cTurn">Tam güçte yerinde dönüş (°/s)</label><input id="cTurn" type="number" step="10" min="30" max="720">
+      <label for="cX">Başlangıç X (m)</label><input id="cX" type="number" step="0.1" min="0" max="16.5">
+      <label for="cY">Başlangıç Y (m)</label><input id="cY" type="number" step="0.1" min="0" max="8">
+      <label for="cH">Başlangıç yönü (°)</label><input id="cH" type="number" step="5">
+    </div>
+    <p class="note">Hız ve dönüş değerleri tahmindir (NEO'lu KOP tank şasi ≈ 4 m/s). Gerçek robotta ölçüp buraya gir. Kol, koddaki gibi hedefi süre boyunca kaydırır; PID gecikmesi yaklaşık olarak eklenir.</p>
+    <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:10px"><button id="fitBtn">Başlangıcı sahaya sığdır</button><button id="resetSet">Varsayılanlara dön</button></div>
+    <p class="note" id="fitNote"></p>
+  </div>
+</section>
+
+<script type="text/plain" id="srcAutos">package frc.robot.commands;
+
+import edu.wpi.first.wpilibj2.command.Command;
+import edu.wpi.first.wpilibj2.command.Commands;
+import frc.robot.subsystems.ArmSubsystem;
+import frc.robot.subsystems.DriveSubsystem;
+
+import static frc.robot.Constants.AutoConstants.*;
+
+/**
+ * Otonom rutinleri. 20 saniyelik görev:
+ *
+ *   Süre (sn)   Ne oluyor
+ *   0  - 3      Kol 0° -> 60°            (robot yerinde)
+ *   3  - 6      Geri git
+ *   6  - 7      Sola dön (yerinde)
+ *   7  - 11     İleri git
+ *   11 - 14     Kol 60° -> 0°            (robot yerinde)
+ *   14 - 15     Bekle
+ *   15 - 18     Kol 0° -> 60°            (robot yerinde)
+ *   18 - 20     İleri git
+ *                                        Toplam: 3+3+1+4+3+1+3+2 = 20 sn
+ *
+ * Not: Tank şasi yana kayamaz. "1 saniye sola" = sol teker geri, sağ teker ileri,
+ * yani robot yerinde sola (saat yönünün tersine) döner.
+ */
+public final class Autos {
+    private Autos() {} // bu sınıftan nesne üretilmez, sadece static metot var
+
+    public static Command mainAuto(DriveSubsystem drive, ArmSubsystem arm) {
+        // Commands.sequence(...) = içindeki komutları SIRAYLA çalıştır
+        return Commands.sequence(
+                // 1) 3 sn: kolu 60 dereceye kaldır, bu sırada şasi dursun
+                armMove(drive, arm, ARM_UP_ANGLE_DEG, 3.0),
+
+                // 2) 3 sn geri (iki taraf da eksi güç)
+                drive.driveForSeconds(-DRIVE_SPEED, -DRIVE_SPEED, 3.0),
+
+                // 3) 1 sn sola dön (sol geri, sağ ileri)
+                drive.driveForSeconds(-TURN_SPEED, TURN_SPEED, 1.0),
+
+                // 4) 4 sn ileri
+                drive.driveForSeconds(DRIVE_SPEED, DRIVE_SPEED, 4.0),
+
+                // 5) 3 sn: kolu 0 dereceye indir
+                armMove(drive, arm, ARM_DOWN_ANGLE_DEG, 3.0),
+
+                // 6) 1 sn bekle (şasi dursun)
+                drive.stopCommand().withTimeout(1.0),
+
+                // 7) 3 sn: kolu tekrar 60 dereceye kaldır
+                armMove(drive, arm, ARM_UP_ANGLE_DEG, 3.0),
+
+                // 8) Son 2 sn ileri
+                drive.driveForSeconds(DRIVE_SPEED, DRIVE_SPEED, 2.0)
+        ).withName("Ana Otonom");
+    }
+
+    /**
+     * Kol hareket ederken şasiyi durdurup bekleten yardımcı komut.
+     * deadlineFor: kol komutu bitince, yanındaki "dur" komutu da biter.
+     */
+    private static Command armMove(DriveSubsystem drive, ArmSubsystem arm, double degrees, double seconds) {
+        return new ArmMoveCommand(arm, degrees, seconds).deadlineFor(drive.stopCommand());
+    }
+}
+</script>
+<script type="text/plain" id="srcConsts">package frc.robot;
+
+/**
+ * Bütün sabit sayılar (CAN ID'leri, hızlar, PID değerleri, süreler) burada durur.
+ * Robotta bir şeyi ayarlamak istediğinde önce bu dosyaya bak; kodun geri kalanına
+ * dokunmana çoğu zaman gerek kalmaz.
+ *
+ * "static final" = programın başında bir kere belirlenir, sonra değişmez.
+ */
+public final class Constants {
+    private Constants() {}
+
+    /** Şasi (tank sürüş) ayarları. */
+    public static final class DriveConstants {
+        // CAN ID'leri: 1 ve 3 solda, 2 ve 4 sağda
+        public static final int LEFT_LEADER_ID = 1;
+        public static final int LEFT_FOLLOWER_ID = 3;
+        public static final int RIGHT_LEADER_ID = 2;
+        public static final int RIGHT_FOLLOWER_ID = 4;
+
+        // Sağ ve sol motorlar şaside ayna gibi durduğu için bir taraf ters çevrilmeli.
+        // Robot "ileri" komutunda kendi etrafında dönüyorsa bu iki değeri değiştir.
+        public static final boolean LEFT_INVERTED = false;
+        public static final boolean RIGHT_INVERTED = true;
+
+        // NEO için güvenli akım sınırı (amper)
+        public static final int CURRENT_LIMIT_AMPS = 40;
+    }
+
+    /** Kol (2 adet NEO, 1/60 redüktör) ayarları. */
+    public static final class ArmConstants {
+        public static final int LEADER_ID = 5;
+        public static final int FOLLOWER_ID = 6;
+
+        public static final boolean LEADER_INVERTED = false;
+        // İki NEO kolun iki yanında karşılıklı duruyorsa biri ters dönmeli.
+        // İLK TESTTE ROBOT YERDEN KALDIRILMIŞKEN kontrol et: motorlar birbirine karşı
+        // çalışıyorsa (ses yapıp kolu oynatmıyorsa) bunu değiştir.
+        public static final boolean FOLLOWER_INVERTED = true;
+
+        public static final int CURRENT_LIMIT_AMPS = 40;
+
+        // 1/60 redüktör: motor 60 derece dönünce kol 1 derece döner.
+        public static final double GEAR_RATIO = 60.0;
+        // NEO'nun encoder'ı "tur" sayar. 1 motor turu = 360 derece motor = 360/60 = 6 derece kol.
+        public static final double DEGREES_PER_MOTOR_ROTATION = 360.0 / GEAR_RATIO;
+
+        // Kolun gidebileceği sınırlar (derece). Kod hedefi bu aralığa sıkıştırır.
+        public static final double MIN_ANGLE_DEG = 0.0;
+        public static final double MAX_ANGLE_DEG = 90.0;
+        // Motor sürücüsünün kendi içindeki emniyet sınırı (biraz daha geniş).
+        public static final double SOFT_LIMIT_REVERSE_DEG = -5.0;
+        public static final double SOFT_LIMIT_FORWARD_DEG = 95.0;
+
+        // PID: hedef açı ile gerçek açı arasındaki farka göre motora güç verir.
+        // P = 0.02 -> 10 derece hata varsa motora %20 güç. Robotta deneyerek ayarla.
+        public static final double KP = 0.02;
+        public static final double KI = 0.0;
+        public static final double KD = 0.0;
+        // PID'in verebileceği en yüksek güç (-1..1). Kol çok sert hareket ederse küçült.
+        public static final double MAX_OUTPUT = 0.5;
+
+        // Yerçekimi telafisi (volt). Kol yatayken düşmesin diye verilen ek gerilim.
+        // 0 ile başla; kol hedefin altında kalıyorsa 0.1-0.5 arası dene.
+        public static final double KG_VOLTS = 0.0;
+
+        // Elle kontrol (bumper) hızı: saniyede kaç derece
+        public static final double MANUAL_SPEED_DEG_PER_SEC = 30.0;
+    }
+
+    /** Tırmanma (CIM, ID 7) ayarları. */
+    public static final class ClimberConstants {
+        public static final int MOTOR_ID = 7;
+        public static final boolean INVERTED = false;
+        public static final int CURRENT_LIMIT_AMPS = 40;
+        public static final double CLIMB_SPEED = 0.8;     // tırmanırken
+        public static final double REVERSE_SPEED = -0.4;  // geri bırakırken
+    }
+
+    /** Otonom ayarları. */
+    public static final class AutoConstants {
+        public static final double DRIVE_SPEED = 0.5; // ileri/geri giderken motor gücü
+        public static final double TURN_SPEED = 0.5;  // sola dönerken motor gücü
+
+        public static final double ARM_UP_ANGLE_DEG = 60.0;
+        public static final double ARM_DOWN_ANGLE_DEG = 0.0;
+    }
+
+    /** Kumanda ayarları. */
+    public static final class OIConstants {
+        public static final int DRIVER_CONTROLLER_PORT = 0;
+        public static final double DEADBAND = 0.08; // joystick ortadayken titremeyi yok sayar
+        public static final double TELEOP_ARM_MOVE_SECONDS = 1.5;
+    }
+}
+</script>
+
+<script src="https://cdn.jsdelivr.net/npm/three@0.147.0/build/three.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.147.0/examples/js/controls/OrbitControls.js"></script>
+<script>
+{
+const $ = id => document.getElementById(id);
+const FIELD_L = 16.54, FIELD_W = 8.07, DT = 0.02;
+const ROBOT_L = 0.84, ROBOT_W = 0.74, AUTO_LIMIT = 20;
+const DEF_SET = {max: 4.0, turn: 250, x: 2, y: 2, h: 0, auto: true};
+const fmt = (v, d = 2) => v.toFixed(d).replace('.', ',');
+const store = {
+  get(k) { try { return JSON.parse(localStorage.getItem(k)); } catch { return null; } },
+  set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch {} }
+};
+
+/* ---------- Kaynak kod ---------- */
+const ORIG = {autos: $('srcAutos').textContent.replace(/^\n/, ''), consts: $('srcConsts').textContent.replace(/^\n/, '')};
+const saved = store.get('frc3d-code-v1');
+const files = saved && saved.autos && saved.consts ? saved : {...ORIG};
+let curFile = 'autos';
+const set = {...DEF_SET, ...(store.get('frc3d-set-v2') || {})};
+
+/* ---------- Java okuyucu ---------- */
+function stripComments(src) {
+  return src.replace(/\/\*[\s\S]*?\*\/|\/\/[^\n]*|"(?:\\.|[^"\\])*"/g, m => m[0] === '"' ? m : m.replace(/[^\n]/g, ' '));
+}
+function lineAt(src, i) { let n = 1; for (let k = 0; k < i && k < src.length; k++) if (src[k] === '\n') n++; return n; }
+function matchParen(s, open) {
+  let d = 0;
+  for (let i = open; i < s.length; i++) {
+    const c = s[i];
+    if (c === '"') { i++; while (i < s.length && s[i] !== '"') { if (s[i] === '\\') i++; i++; } continue; }
+    if (c === '(') d++; else if (c === ')') { d--; if (!d) return i; }
+  }
+  return -1;
+}
+function splitArgs(s, base) {
+  const out = []; let d = 0, start = 0;
+  for (let i = 0; i <= s.length; i++) {
+    const c = s[i];
+    if (c === '(' || c === '{' || c === '[') d++;
+    else if (c === ')' || c === '}' || c === ']') d--;
+    if ((c === ',' && d === 0) || i === s.length) {
+      const raw = s.slice(start, i), lead = raw.length - raw.trimStart().length;
+      if (raw.trim()) out.push({text: raw.trim(), at: base + start + lead});
+      start = i + 1;
+    }
+  }
+  return out;
+}
+function readConsts(srcs) {
+  const map = {PI: Math.PI}, defs = [];
+  for (const s of srcs) {
+    const re = /\b(?:double|int|float|long)\s+([A-Za-z_]\w*)\s*=\s*([^;]+);/g; let m;
+    while ((m = re.exec(stripComments(s)))) defs.push([m[1], m[2]]);
+  }
+  for (let pass = 0; pass < 5; pass++) for (const [k, e] of defs) {
+    if (map[k] !== undefined) continue;
+    const v = evalNum(e, map); if (Number.isFinite(v)) map[k] = v;
+  }
+  return map;
+}
+function evalNum(expr, map) {
+  if (expr == null) return NaN;
+  let e = String(expr).trim()
+    .replace(/Math\.toRadians\(([^()]+)\)/g, '(($1)*0.017453292519943295)')
+    .replace(/Math\.toDegrees\(([^()]+)\)/g, '(($1)*57.29577951308232)')
+    .replace(/\bMath\.PI\b/g, String(Math.PI))
+    .replace(/(\d)[fFdDlL]\b/g, '$1')
+    .replace(/[A-Za-z_][\w.]*/g, id => { const k = id.split('.').pop(); return map[k] !== undefined ? '(' + map[k] + ')' : id; });
+  if (!/^[\d+\-*/().\seE]+$/.test(e)) return NaN;
+  try { const v = Function('"use strict";return(' + e + ')')(); return typeof v === 'number' ? v : NaN; } catch { return NaN; }
+}
+
+function parseProgram() {
+  const consts = readConsts([files.consts, files.autos]);
+  const raw = files.autos, src = stripComments(raw);
+  const warnings = [];
+  let at = src.search(/Commands\s*\.\s*sequence\s*\(|new\s+SequentialCommandGroup\s*\(/);
+  if (at < 0) return {steps: [], warnings: [{msg: 'Autos.java içinde Commands.sequence(...) bulunamadı.', line: 1}], total: 0, consts};
+  const open = src.indexOf('(', at), close = matchParen(src, open);
+  if (close < 0) return {steps: [], warnings: [{msg: 'Parantezler kapanmıyor.', line: lineAt(src, open)}], total: 0, consts};
+  const steps = [];
+  const t = walk({type: 'seq', args: splitArgs(src.slice(open + 1, close), open + 1)}, 0);
+  return {steps, warnings, total: t, consts};
+
+  function num(x, what, line) {
+    const v = evalNum(x, consts);
+    if (!Number.isFinite(v)) { warnings.push({msg: `"${x}" sayıya çevrilemedi (${what}).`, line}); return 0; }
+    return v;
+  }
+  function walk(node, t0) {
+    if (node.type === 'seq') { let t = t0; for (const a of node.args) t = one(a, t); return t; }
+    let end = t0;
+    node.args.forEach((a, i) => { const e = one(a, t0); if (node.deadline ? i === 0 : true) end = Math.max(end, e); });
+    return end;
+  }
+  function one(arg, t0) {
+    const s = arg.text, line = lineAt(src, arg.at);
+    const group = s.match(/^(?:Commands\s*\.\s*(sequence|parallel|deadline|race)|new\s+(Sequential|Parallel)CommandGroup)\s*\(/);
+    if (group) {
+      const op = s.indexOf('('), cl = matchParen(s, op);
+      const kind = group[1] || (group[2] === 'Sequential' ? 'sequence' : 'parallel');
+      return walk({type: kind === 'sequence' ? 'seq' : 'par', deadline: kind === 'deadline', args: splitArgs(s.slice(op + 1, cl), arg.at + op + 1)}, t0);
+    }
+    const call = (name) => {
+      const i = s.search(new RegExp('\\b' + name + '\\s*\\('));
+      if (i < 0) return null;
+      const op = s.indexOf('(', i), cl = matchParen(s, op);
+      return splitArgs(s.slice(op + 1, cl), 0).map(a => a.text);
+    };
+    const tmo = (() => { const m = [...s.matchAll(/\.withTimeout\s*\(([^)]*)\)/g)].pop(); return m ? num(m[1], 'süre', line) : null; })();
+    let a;
+    const add = (o) => { o.start = t0; o.line = line; o.endLine = lineAt(src, arg.at + s.length); o.ids = [...new Set((s.match(/[A-Z][A-Z0-9_]{2,}/g) || []).filter(k => consts[k] !== undefined))]; o.end = t0 + o.dur; steps.push(o); return o.end; };
+    if ((a = call('driveForSeconds'))) return add(driveStep(num(a[0], 'sol güç', line), num(a[1], 'sağ güç', line), num(a[2], 'süre', line)));
+    if ((a = call('armMove'))) return add({kind: 'arm', deg: num(a[a.length - 2], 'açı', line), dur: num(a[a.length - 1], 'süre', line)});
+    if ((a = call('ArmMoveCommand'))) return add({kind: 'arm', deg: num(a[1], 'açı', line), dur: num(a[2], 'süre', line)});
+    if ((a = call('waitSeconds'))) return add({kind: 'wait', dur: num(a[0], 'süre', line)});
+    if (/stopCommand\s*\(\s*\)/.test(s) || /\bnone\s*\(\s*\)/.test(s)) return add({kind: 'wait', dur: tmo ?? 0});
+    if ((a = call('tankDrive'))) return add(driveStep(num(a[0], 'sol güç', line), num(a[1], 'sağ güç', line), tmo ?? 0));
+    if ((a = call('arcadeDrive'))) { const x = num(a[0], 'ileri', line), z = num(a[1], 'dönüş', line); return add(driveStep(clamp(x - z, -1, 1), clamp(x + z, -1, 1), tmo ?? 0)); }
+    if ((a = call('climbCommand'))) return add({kind: 'climb', pow: consts.CLIMB_SPEED ?? 0.8, dur: tmo ?? 0});
+    if ((a = call('reverseCommand'))) return add({kind: 'climb', pow: consts.REVERSE_SPEED ?? -0.4, dur: tmo ?? 0});
+    if ((a = call('manualMoveCommand'))) return add({kind: 'armRate', rate: num(a[0], 'hız', line), dur: tmo ?? 0});
+    warnings.push({msg: `Tanınmayan komut, ${fmt(tmo ?? 0, 1)} sn boş geçildi: ${s.split('\n')[0].slice(0, 60)}`, line});
+    return add({kind: 'unknown', dur: tmo ?? 0, text: s.split('\n')[0].slice(0, 40)});
+  }
+  function driveStep(l, r, dur) {
+    const kind = (l < 0 && r > 0) || (l > 0 && r < 0) ? 'turn' : 'drive';
+    return {kind, l, r, dur};
+  }
+}
+const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+
+/* ---------- Simülasyon ---------- */
+function simulate(prog, P = set, walls = true) {
+  const total = Math.max(prog.total, 0.5), n = Math.ceil(total / DT) + 1;
+  const F = {n, t: new Float32Array(n), x: new Float32Array(n), y: new Float32Array(n), h: new Float32Array(n), l: new Float32Array(n), r: new Float32Array(n),
+    armT: new Float32Array(n), arm: new Float32Array(n), wl: new Float32Array(n), wr: new Float32Array(n), v: new Float32Array(n), climb: new Float32Array(n), hits: []};
+  let x = P.x, y = P.y, h = P.h * Math.PI / 180, vl = 0, vr = 0, armT = 0, arm = 0, wl = 0, wr = 0, climb = 0, hitting = false;
+  const maxV = P.max, turnK = (P.turn * Math.PI / 180) / (2 * maxV);
+  const armStart = new Map(), armDone = new Set();
+  const kV = 1 - Math.exp(-DT / 0.15), kA = 1 - Math.exp(-DT / 0.12);
+  for (let i = 0; i < n; i++) {
+    const t = i * DT;
+    let cl = 0, cr = 0, cc = 0;
+    for (const s of prog.steps) if (s.kind === 'arm' && t >= s.end - 1e-6 && !armDone.has(s)) { armDone.add(s); armT = s.deg; }
+    for (const s of prog.steps) {
+      if (t < s.start - 1e-6 || t >= s.end - 1e-6) continue;
+      if (s.kind === 'drive' || s.kind === 'turn') { cl = s.l; cr = s.r; }
+      else if (s.kind === 'arm') {
+        if (!armStart.has(s)) armStart.set(s, armT);
+        const p = s.dur > 0 ? clamp((t - s.start) / s.dur, 0, 1) : 1;
+        armT = armStart.get(s) + (s.deg - armStart.get(s)) * p;
+      } else if (s.kind === 'armRate') armT += s.rate * DT;
+      else if (s.kind === 'climb') cc = s.pow;
+    }
+    armT = clamp(armT, 0, 90);
+    F.t[i] = t; F.x[i] = x; F.y[i] = y; F.h[i] = h; F.l[i] = cl; F.r[i] = cr; F.armT[i] = armT; F.arm[i] = arm; F.wl[i] = wl; F.wr[i] = wr; F.v[i] = (vl + vr) / 2; F.climb[i] = climb;
+    vl += (cl * maxV - vl) * kV; vr += (cr * maxV - vr) * kV;
+    const v = (vl + vr) / 2, w = (vr - vl) * turnK;
+    h += w * DT;
+    let nx = x + v * Math.cos(h) * DT, ny = y + v * Math.sin(h) * DT;
+    const hx = 0.5 * (Math.abs(Math.cos(h)) * ROBOT_L + Math.abs(Math.sin(h)) * ROBOT_W);
+    const hy = 0.5 * (Math.abs(Math.sin(h)) * ROBOT_L + Math.abs(Math.cos(h)) * ROBOT_W);
+    const out = walls && (nx < hx || nx > FIELD_L - hx || ny < hy || ny > FIELD_W - hy);
+    if (out) {
+      // Duvara dayandı: kaymasın, yerinde kalsın (gerçekte tekerler patinaj yapar)
+      if (!hitting) F.hits.push(t);
+      vl = 0; vr = 0;
+      x = clamp(x, hx, FIELD_L - hx); y = clamp(y, hy, FIELD_W - hy);
+    } else { x = nx; y = ny; }
+    hitting = out;
+    wl += vl * DT; wr += vr * DT;
+    arm += (armT - arm) * kA;
+    climb += cc * DT * 2;
+  }
+  return F;
+}
+
+function autoFit(prog) {
+  let best = null;
+  for (let deg = 0; deg < 360; deg += 5) {
+    const G = simulate(prog, {...set, x: 0, y: 0, h: deg}, false);
+    let x0 = 1e9, x1 = -1e9, y0 = 1e9, y1 = -1e9;
+    for (let i = 0; i < G.n; i += 2) { x0 = Math.min(x0, G.x[i]); x1 = Math.max(x1, G.x[i]); y0 = Math.min(y0, G.y[i]); y1 = Math.max(y1, G.y[i]); }
+    const r = Math.hypot(ROBOT_L, ROBOT_W) / 2 + 0.15;
+    const mx = FIELD_L - (x1 - x0) - 2 * r, my = FIELD_W - (y1 - y0) - 2 * r, m = Math.min(mx, my);
+    // tercih: sığsın, robot mavi ittifak tarafında başlasın
+    const sx = clamp(r - x0, r - x0, FIELD_L - r - x1), sy = r - y0 + Math.max(0, my) / 2;
+    const score = m + (m >= 0 ? 100 : 0) - sx * 0.05;
+    if (!best || score > best.score) best = {score, fits: m >= 0, x: sx, y: sy, h: deg};
+  }
+  return best;
+}
+
+/* ---------- Durum ---------- */
+let prog, F, time = 0, playing = false, speed = 1;
+function rebuild(keepTime) {
+  prog = parseProgram();
+  let note = '';
+  if (set.auto) {
+    const b = autoFit(prog);
+    set.x = +b.x.toFixed(2); set.y = +b.y.toFixed(2); set.h = b.h;
+    note = b.fits ? 'Başlangıç noktası, otonomun tamamı sahaya sığacak şekilde otomatik seçildi. Kendi değerini girersen o kullanılır.'
+                  : 'Bu hızlarla otonomun yolu sahadan büyük; hiçbir başlangıç noktasından sığmıyor. Constants.java’da DRIVE_SPEED’i düşür.';
+  } else note = 'Başlangıç noktasını sen girdin.';
+  $('fitNote').textContent = note;
+  fillSet();
+  F = simulate(prog);
+  if (!keepTime) time = 0;
+  time = clamp(time, 0, (F.n - 1) * DT);
+  $('sTotal').textContent = fmt(prog.total, 1) + ' sn';
+  $('sSteps').textContent = prog.steps.length;
+  const wc = prog.warnings.length + F.hits.length + (prog.total > AUTO_LIMIT + 1e-6 ? 1 : 0);
+  $('sWarn').textContent = wc;
+  $('sWarnWrap').className = wc ? 'warn' : '';
+  const p = $('parse');
+  if (prog.warnings.length) { p.className = 'parse err'; p.textContent = `Satır ${prog.warnings[0].line}: ${prog.warnings[0].msg}`; }
+  else { p.className = 'parse'; p.textContent = `Kod okundu: ${prog.steps.length} adım, ${fmt(prog.total, 1)} sn. ${Object.keys(prog.consts).length - 1} sabit Constants'tan alındı.`; }
+  renderTimeline(); renderLog(); renderCode(); buildTrail(); drawChart(); update();
+}
+
+/* ---------- Kod editörü ---------- */
+const KW = /\b(public|private|protected|static|final|class|return|new|import|package|void|double|int|boolean|if|else|for|while|this|extends|implements|true|false|null)\b/;
+function hlLine(line) {
+  const out = []; const re = /(\/\/.*$)|("(?:\\.|[^"\\])*")|(\b\d+(?:\.\d+)?[dDfF]?\b)|([A-Za-z_]\w*)(?=\s*\()|([A-Za-z_]\w*)|([^A-Za-z_\d"\/]+|\/)/g;
+  let m;
+  while ((m = re.exec(line))) {
+    const t = m[0].replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+    if (m[1]) out.push(`<span class="c">${t}</span>`);
+    else if (m[2]) out.push(`<span class="s">${t}</span>`);
+    else if (m[3]) out.push(`<span class="n">${t}</span>`);
+    else if (m[4]) out.push(KW.test(m[4]) ? `<span class="k">${t}</span>` : `<span class="m">${t}</span>`);
+    else if (m[5]) out.push(KW.test(m[5]) ? `<span class="k">${t}</span>` : t);
+    else out.push(t);
+  }
+  return out.join('');
+}
+let inBlock = false;
+function renderCode() {
+  const txt = files[curFile]; const lines = txt.split('\n');
+  const bad = new Set(curFile === 'autos' ? prog.warnings.map(w => w.line) : []);
+  inBlock = false;
+  $('hl').innerHTML = lines.map((l, i) => {
+    let h;
+    if (inBlock || /^\s*\/?\*/.test(l)) { h = `<span class="c">${l.replace(/&/g, '&amp;').replace(/</g, '&lt;')}</span>`; inBlock = !/\*\//.test(l) && (inBlock || /\/\*/.test(l)); }
+    else h = hlLine(l);
+    return `<div data-n="${i + 1}"${bad.has(i + 1) ? ' class="bad"' : ''}>${h || ' '}</div>`;
+  }).join('');
+  if ($('ta').value !== txt) $('ta').value = txt;
+  sizeTa(); markActive(true);
+}
+function sizeTa() { const ta = $('ta'); ta.style.height = $('hl').offsetHeight + 'px'; ta.style.width = $('hl').scrollWidth + 'px'; }
+let lastActive = -1;
+function constLines() {
+  const m = {}; files.consts.split('\n').forEach((l, i) => { const r = l.match(/\b(?:double|int|float|long)\s+([A-Za-z_]\w*)\s*=/); if (r) m[r[1]] = i + 1; }); return m;
+}
+function stepLines(s, lines) {
+  const out = []; let a = s.line;
+  while (a > 1 && /^\s*\/\//.test(lines[a - 2])) a--;
+  for (let k = a; k <= s.endLine; k++) out.push(k);
+  return out;
+}
+function markActive(force) {
+  const act = prog.steps.filter(s => time >= s.start - 1e-6 && time < s.end - 1e-6);
+  const key = curFile + act.map(s => s.line).join(',') + '|' + prog.steps.filter(s => time >= s.end - 1e-6).length;
+  if (key === lastActive && !force) return;
+  lastActive = key;
+  const rows = $('hl').children;
+  for (const d of rows) d.classList.remove('on', 'first', 'done', 'cst');
+  let focus = null;
+  if (curFile === 'autos') {
+    const lines = files.autos.split('\n');
+    for (const s of prog.steps) if (time >= s.end - 1e-6 && s.end > s.start) for (let k = s.line; k <= s.endLine; k++) rows[k - 1]?.classList.add('done');
+    act.forEach((s, j) => { const ls = stepLines(s, lines);
+      ls.forEach((k, n) => { const d = rows[k - 1]; if (!d) return; d.classList.remove('done'); d.classList.add('on'); if (n === 0) { d.classList.add('first'); d.dataset.tag = 'şimdi · ' + fmt(Math.max(0, s.end - time), 1) + ' sn kaldı'; if (!focus) focus = d; } }); });
+  } else {
+    const cl = constLines();
+    for (const s of act) for (const id of s.ids || []) { const d = rows[(cl[id] || 0) - 1]; if (d) { d.classList.add('cst'); focus = focus || d; } }
+  }
+  if (focus) { const box = $('codeBox'), top = focus.offsetTop; if (top < box.scrollTop + 20 || top > box.scrollTop + box.clientHeight - 80) box.scrollTop = top - box.clientHeight / 3; }
+}
+function markActiveOld(force) {
+  if (curFile !== 'autos') { if (lastActive > 0) { $('hl').children[lastActive - 1]?.classList.remove('on'); lastActive = -1; } return; }
+  const s = currentStep(); const ln = s ? s.line : -1;
+  if (ln === lastActive && !force) return;
+  $('hl').querySelectorAll('.on').forEach(d => d.classList.remove('on'));
+  if (ln > 0) {
+    const d = $('hl').children[ln - 1]; if (d) { d.classList.add('on');
+      { const box = $('codeBox'), top = d.offsetTop; if (top < box.scrollTop + 20 || top > box.scrollTop + box.clientHeight - 60) box.scrollTop = top - box.clientHeight / 3; } }
+  }
+  lastActive = ln;
+}
+let editTimer;
+$('ta').addEventListener('input', () => {
+  files[curFile] = $('ta').value; store.set('frc3d-code-v1', files);
+  renderCodeOnly(); clearTimeout(editTimer); editTimer = setTimeout(() => { playing = false; rebuild(true); }, 350);
+});
+function renderCodeOnly() { const lines = files[curFile].split('\n'); inBlock = false;
+  $('hl').innerHTML = lines.map((l, i) => `<div data-n="${i + 1}">${hlLine(l) || ' '}</div>`).join(''); sizeTa(); }
+$('ta').addEventListener('keydown', e => {
+  if (e.key === 'Tab') { e.preventDefault(); const ta = e.target, s = ta.selectionStart; ta.setRangeText('    ', s, ta.selectionEnd, 'end'); ta.dispatchEvent(new Event('input')); }
+});
+document.querySelectorAll('.tabs [data-file]').forEach(b => b.addEventListener('click', () => {
+  curFile = b.dataset.file;
+  document.querySelectorAll('.tabs [data-file]').forEach(x => x.setAttribute('aria-selected', x === b));
+  $('ta').value = files[curFile]; renderCode(); $('codeBox').scrollTop = 0;
+}));
+$('resetCode').addEventListener('click', () => { files.autos = ORIG.autos; files.consts = ORIG.consts; store.set('frc3d-code-v1', files); $('ta').value = files[curFile]; rebuild(false); });
+
+/* ---------- Zaman çizelgesi ---------- */
+const NAMES = {drive: 'Sür', turn: 'Dön', wait: 'Bekle', arm: 'Kol', climb: 'Tırman', armRate: 'Kol', unknown: '?'};
+function span() { return Math.max(prog.total, AUTO_LIMIT); }
+function renderTimeline() {
+  const S = span(), pct = v => (v / S * 100) + '%';
+  const lane = (el, kinds) => { el.innerHTML = prog.steps.map((s, i) => kinds.includes(s.kind) && s.dur > 0 ?
+    `<div class="blk ${s.kind}" data-i="${i}" style="left:${pct(s.start)};width:calc(${pct(s.dur)} - 2px)" title="${desc(s).replace(/"/g, '')}">${blkLabel(s)}</div>` : '').join(''); };
+  lane($('laneDrive'), ['drive', 'turn', 'wait', 'unknown']); lane($('laneArm'), ['arm', 'armRate']);
+  const hasClimb = prog.steps.some(s => s.kind === 'climb'); $('laneClimbRow').hidden = !hasClimb; if (hasClimb) lane($('laneClimb'), ['climb']);
+  const step = S > 30 ? 5 : S > 12 ? 2 : 1; let tk = '';
+  for (let t = 0; t <= S + 1e-6; t += step) tk += `<span style="left:${pct(t)}">${t}</span>`;
+  $('ticks').innerHTML = tk;
+  const tr = $('laneDrive').getBoundingClientRect(), sc = $('scale').getBoundingClientRect();
+  $('limit').style.left = (tr.left - sc.left + tr.width * AUTO_LIMIT / S) + 'px';
+  $('limit').style.display = prog.total > AUTO_LIMIT + 1e-6 ? 'block' : 'none';
+}
+function blkLabel(s) {
+  if (s.kind === 'arm') return `${Math.round(s.deg)}°`;
+  if (s.kind === 'drive') return s.l + s.r >= 0 ? 'İleri' : 'Geri';
+  if (s.kind === 'turn') return s.r > s.l ? 'Sola' : 'Sağa';
+  return NAMES[s.kind];
+}
+function desc(s) {
+  const d = fmt(s.dur, 1) + ' sn', p = v => '%' + Math.round(Math.abs(v) * 100);
+  switch (s.kind) {
+    case 'drive': return Math.abs(s.l - s.r) < 1e-3 ? `${s.l >= 0 ? 'İleri' : 'Geri'} git, ${p(s.l)} güç, ${d}` : `Eğri sür, sol ${p(s.l)} sağ ${p(s.r)}, ${d}`;
+    case 'turn': return `Yerinde ${s.r > s.l ? 'sola' : 'sağa'} dön, ${p(s.l)} güç, ${d}`;
+    case 'wait': return `Bekle, şasi duruyor, ${d}`;
+    case 'arm': return `Kolu ${Math.round(s.deg)}°'ye götür, ${d}`;
+    case 'armRate': return `Kolu saniyede ${Math.round(s.rate)}° oynat, ${d}`;
+    case 'climb': return `Tırmanma motoru ${p(s.pow)}, ${d}`;
+    default: return `Tanınmayan komut: ${s.text}`;
+  }
+}
+function headingChange(s) {
+  const i0 = Math.round(s.start / DT), i1 = Math.min(F.n - 1, Math.round(s.end / DT));
+  return Math.round((F.h[i1] - F.h[i0]) * 180 / Math.PI);
+}
+function renderLog() {
+  const items = prog.steps.map((s, i) => {
+    let extra = `satır ${s.line}`;
+    if (s.kind === 'turn') extra += ` · robot yaklaşık ${Math.abs(headingChange(s))}° döner`;
+    if (s.kind === 'drive') { const i0 = Math.round(s.start / DT), i1 = Math.min(F.n - 1, Math.round(s.end / DT)); extra += ` · ${fmt(Math.hypot(F.x[i1] - F.x[i0], F.y[i1] - F.y[i0]), 1)} m yol`; }
+    return `<li data-i="${i}"><button data-t="${s.start}"><span class="t">${fmt(s.start, 1)}–${fmt(s.end, 1)}</span><span class="d">${esc(desc(s))}<small>${extra}</small></span></button></li>`;
+  });
+  const warns = [...prog.warnings.map(w => `Satır ${w.line}: ${w.msg}`),
+    ...F.hits.map(t => `${fmt(t, 1)} sn: robot saha duvarına çarpıyor. DRIVE_SPEED'i azalt ya da başlangıç noktasını değiştir.`),
+    ...(prog.total > AUTO_LIMIT + 1e-6 ? [`Toplam ${fmt(prog.total, 1)} sn, otonom süresi ${AUTO_LIMIT} sn'yi aşıyor.`] : [])];
+  $('log').innerHTML = warns.map(w => `<li class="w"><button data-t="${(w.match(/^([\d,]+) sn/) || [0, '0'])[1].replace(',', '.')}"><span class="t">uyarı</span><span class="d">${esc(w)}</span></button></li>`).join('') + items.join('');
+}
+const esc = s => String(s).replace(/[&<>"']/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[c]));
+$('log').addEventListener('click', e => { const b = e.target.closest('button[data-t]'); if (b) { time = +b.dataset.t; update(); } });
+
+const scale = $('scale');
+function seekFromX(cx) { const r = $('laneDrive').getBoundingClientRect(); time = clamp((cx - r.left) / r.width, 0, 1) * span(); time = clamp(time, 0, (F.n - 1) * DT); update(); }
+scale.addEventListener('pointerdown', e => { scale.setPointerCapture(e.pointerId); seekFromX(e.clientX); const mv = ev => seekFromX(ev.clientX); scale.addEventListener('pointermove', mv); scale.addEventListener('pointerup', () => scale.removeEventListener('pointermove', mv), {once: true}); });
+
+function currentStep() {
+  let best = null;
+  for (const s of prog.steps) if (time >= s.start - 1e-6 && time < s.end - 1e-6 && (!best || s.kind === 'drive' || s.kind === 'turn' || best.kind === 'wait')) best = s;
+  return best;
+}
+
+/* ---------- Oynatma ---------- */
+function setPlaying(p) { playing = p; $('play').textContent = p ? 'Duraklat' : 'Oynat'; }
+$('play').addEventListener('click', () => { if (!playing && time >= (F.n - 1) * DT - 0.01) time = 0; setPlaying(!playing); });
+$('restart').addEventListener('click', () => { time = 0; update(); });
+document.querySelectorAll('[data-sp]').forEach(b => b.addEventListener('click', () => { speed = +b.dataset.sp; document.querySelectorAll('[data-sp]').forEach(x => x.setAttribute('aria-pressed', x === b)); }));
+window.addEventListener('keydown', e => {
+  if (e.target.closest('textarea,input')) return;
+  if (e.code === 'Space') { e.preventDefault(); $('play').click(); }
+  if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') { time = clamp(time + (e.key === 'ArrowRight' ? 0.1 : -0.1), 0, (F.n - 1) * DT); update(); }
+});
+
+/* ---------- Ayarlar ---------- */
+const SET_IDS = {cMax: 'max', cTurn: 'turn', cX: 'x', cY: 'y', cH: 'h'};
+function fillSet() { for (const [id, k] of Object.entries(SET_IDS)) $(id).value = set[k]; }
+for (const [id, k] of Object.entries(SET_IDS)) $(id).addEventListener('change', () => { const v = parseFloat($(id).value); if (Number.isFinite(v)) { set[k] = v; set.auto = false; store.set('frc3d-set-v2', set); rebuild(true); } });
+$('resetSet').addEventListener('click', () => { Object.assign(set, DEF_SET); store.set('frc3d-set-v2', set); rebuild(true); });
+$('fitBtn').addEventListener('click', () => { set.auto = true; store.set('frc3d-set-v2', set); rebuild(true); });
+
+/* ---------- Grafik ---------- */
+const chart = $('chart');
+function drawChart() {
+  if (!F) return;
+  const W = chart.clientWidth, H = chart.clientHeight, dpr = Math.min(devicePixelRatio || 1, 2);
+  chart.width = W * dpr; chart.height = H * dpr;
+  const g = chart.getContext('2d'); g.setTransform(dpr, 0, 0, dpr, 0, 0); g.clearRect(0, 0, W, H);
+  const cs = getComputedStyle(document.body), ink = cs.color, muted = getComputedStyle($('rArmT').parentNode).color;
+  const S = span(), padL = 34, padB = 18, X = t => padL + (W - padL - 16) * t / S, maxA = 90, Y = a => (H - padB) - (H - padB - 6) * a / maxA;
+  g.font = '12px Geist Mono, monospace'; g.fillStyle = muted; g.strokeStyle = muted; g.globalAlpha = .35; g.lineWidth = 1;
+  for (const a of [0, 30, 60, 90]) { g.beginPath(); g.moveTo(padL, Y(a)); g.lineTo(W - 16, Y(a)); g.stroke(); }
+  g.globalAlpha = 1; for (const a of [0, 30, 60, 90]) g.fillText(a + '°', 2, Y(a) + 4);
+  for (let t = 0; t <= S; t += 5) g.fillText(t, X(t) - 4, H - 3);
+  const line = (arr, col, dash) => { g.beginPath(); g.setLineDash(dash); g.strokeStyle = col; g.lineWidth = 2;
+    for (let i = 0; i < F.n; i += 2) { const px = X(F.t[i]), py = Y(arr[i]); i ? g.lineTo(px, py) : g.moveTo(px, py); } g.stroke(); g.setLineDash([]); };
+  line(F.armT, muted, [5, 4]); line(F.arm, '#ff4f00', []);
+  g.strokeStyle = ink; g.lineWidth = 1.5; g.beginPath(); g.moveTo(X(time), 0); g.lineTo(X(time), H - padB); g.stroke();
+}
+new ResizeObserver(() => { drawChart(); renderTimeline(); }).observe(chart);
+
+/* ---------- Ekran güncelleme ---------- */
+function frameAt(t) { return clamp(Math.round(t / DT), 0, F.n - 1); }
+function samp(a, t) { const f = clamp(t / DT, 0, F.n - 1), i = Math.floor(f), j = Math.min(i + 1, F.n - 1), k = f - i; return a[i] + (a[j] - a[i]) * k; }
+function update() {
+  const i = frameAt(time);
+  $('clock').innerHTML = fmt(time, 2) + '<small>sn</small>';
+  const s = currentStep();
+  const hit = F.hits.find(h => time >= h && time < h + 1.2);
+  $('bump').style.display = hit !== undefined ? 'block' : 'none';
+  if (hit !== undefined) $('bump').textContent = 'Duvara çarptı! Bu hızda otonom sahaya sığmıyor.';
+  $('now').innerHTML = s ? `${esc(desc(s))}<span>Autos.java satır ${s.line} · ${fmt(Math.max(0, s.end - time), 1)} sn kaldı</span>` : (time >= prog.total - 1e-6 && prog.total > 0 ? 'Otonom bitti<span>Başa sarmak için Oynat</span>' : 'Hazır<span>Oynatmak için boşluk tuşu</span>');
+  $('rArm').textContent = Math.round(samp(F.arm, time)) + '°'; $('rArmT').textContent = Math.round(samp(F.armT, time)) + '°';
+  $('rHead').textContent = Math.round(((F.h[i] * 180 / Math.PI) % 360 + 360) % 360) + '°';
+  $('rX').textContent = fmt(samp(F.x, time)); $('rY').textContent = fmt(samp(F.y, time)); $('rV').textContent = fmt(F.v[i], 1);
+  const bar = (el, v) => { el.style.left = (v < 0 ? 50 + v * 50 : 50) + '%'; el.style.width = Math.abs(v) * 50 + '%'; el.style.background = v ? 'var(--pt)' : 'var(--ink)'; };
+  bar($('bL'), F.l[i]); bar($('bR'), F.r[i]); $('vL').textContent = Math.round(F.l[i] * 100) + '%'; $('vR').textContent = Math.round(F.r[i] * 100) + '%';
+  const r = $('laneDrive').getBoundingClientRect(), sc = $('scale').getBoundingClientRect();
+  $('head').style.left = (r.left - sc.left + r.width * time / span()) + 'px';
+  document.querySelectorAll('.blk').forEach(b => { const st = prog.steps[b.dataset.i]; b.classList.toggle('on', time >= st.start && time < st.end); });
+  document.querySelectorAll('#log li[data-i]').forEach(li => { const st = prog.steps[li.dataset.i]; li.classList.toggle('on', time >= st.start - 1e-6 && time < st.end - 1e-6); });
+  markActive(false);
+  const fr = $('hl').querySelector('.first');
+  if (fr) { const st = prog.steps.find(q => q.line <= +fr.dataset.n + 3 && time >= q.start - 1e-6 && time < q.end - 1e-6); if (st) fr.dataset.tag = 'şimdi, ' + fmt(Math.max(0, st.end - time), 1) + ' sn kaldı'; }
+  drawChart(); updateScene(i);
+}
+
+/* ---------- 3D ---------- */
+let scene, cam, ren, ctl, robot, armPivot, wheels = [], trail, ghost, climbHook, camMode = 'follow';
+const stageEl = document.querySelector('.stage');
+function init3d() {
+  if (!window.THREE) { $('loading').textContent = '3D kütüphanesi yüklenemedi. İnternet bağlantını kontrol et.'; return; }
+  $('loading').remove();
+  ren = new THREE.WebGLRenderer({canvas: $('view'), antialias: true});
+  ren.setPixelRatio(Math.min(devicePixelRatio, 2)); ren.shadowMap.enabled = true; ren.shadowMap.type = THREE.PCFSoftShadowMap;
+  scene = new THREE.Scene(); scene.background = new THREE.Color(0x1f2328); scene.fog = new THREE.Fog(0x1f2328, 26, 60);
+  cam = new THREE.PerspectiveCamera(45, 1, 0.05, 200); cam.position.set(4, 5, 8);
+  ctl = new THREE.OrbitControls(cam, ren.domElement); ctl.enableDamping = true; ctl.maxPolarAngle = Math.PI * 0.49; ctl.target.set(FIELD_L / 2, 0, -FIELD_W / 2);
+  ctl.addEventListener('start', () => { if (camMode !== 'free') setCam('free'); });
+  scene.add(new THREE.HemisphereLight(0xdfe8f5, 0x3a3226, 0.75));
+  const sun = new THREE.DirectionalLight(0xffffff, 0.85); sun.position.set(FIELD_L / 2 - 4, 14, -FIELD_W / 2 + 6); sun.target.position.set(FIELD_L / 2, 0, -FIELD_W / 2);
+  sun.castShadow = true; sun.shadow.mapSize.set(2048, 2048); Object.assign(sun.shadow.camera, {left: -11, right: 11, top: 8, bottom: -8, near: 1, far: 40}); scene.add(sun, sun.target);
+
+  // Saha
+  const floor = new THREE.Mesh(new THREE.PlaneGeometry(80, 60), new THREE.MeshStandardMaterial({color: 0x2a2e33, roughness: 1}));
+  floor.rotation.x = -Math.PI / 2; floor.position.set(FIELD_L / 2, -0.01, -FIELD_W / 2); scene.add(floor);
+  const carpet = new THREE.Mesh(new THREE.PlaneGeometry(FIELD_L, FIELD_W), new THREE.MeshStandardMaterial({color: 0x6b7077, roughness: .95}));
+  carpet.rotation.x = -Math.PI / 2; carpet.position.set(FIELD_L / 2, 0, -FIELD_W / 2); carpet.receiveShadow = true; scene.add(carpet);
+  const lineMat = new THREE.MeshBasicMaterial({color: 0xf2f2f2});
+  const strip = (x, w, col) => { const m = new THREE.Mesh(new THREE.PlaneGeometry(w, FIELD_W), col ? new THREE.MeshBasicMaterial({color: col}) : lineMat); m.rotation.x = -Math.PI / 2; m.position.set(x, 0.003, -FIELD_W / 2); scene.add(m); };
+  strip(FIELD_L / 2, 0.05); strip(3.9, 0.05, 0x2b63d9); strip(FIELD_L - 3.9, 0.05, 0xd4343f);
+  for (let gx = 1; gx < FIELD_L; gx++) { const m = new THREE.Mesh(new THREE.PlaneGeometry(0.01, FIELD_W), new THREE.MeshBasicMaterial({color: 0x7c8188})); m.rotation.x = -Math.PI / 2; m.position.set(gx, 0.002, -FIELD_W / 2); scene.add(m); }
+  for (let gy = 1; gy < FIELD_W; gy++) { const m = new THREE.Mesh(new THREE.PlaneGeometry(FIELD_L, 0.01), new THREE.MeshBasicMaterial({color: 0x7c8188})); m.rotation.x = -Math.PI / 2; m.position.set(FIELD_L / 2, 0.002, -gy); scene.add(m); }
+  const wallMat = new THREE.MeshStandardMaterial({color: 0xcfe3ff, transparent: true, opacity: .22, roughness: .2});
+  const railMat = new THREE.MeshStandardMaterial({color: 0x9aa0a8, metalness: .6, roughness: .4});
+  const wall = (x, z, w, d, h, mat) => { const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat); m.position.set(x, h / 2, z); scene.add(m); return m; };
+  wall(FIELD_L / 2, 0.03, FIELD_L, 0.06, 0.5, wallMat); wall(FIELD_L / 2, -FIELD_W - 0.03, FIELD_L, 0.06, 0.5, wallMat);
+  wall(FIELD_L / 2, 0.03, FIELD_L, 0.07, 0.04, railMat).position.y = 0.5; wall(FIELD_L / 2, -FIELD_W - 0.03, FIELD_L, 0.07, 0.04, railMat).position.y = 0.5;
+  const ds = (x, col) => { const m = new THREE.MeshStandardMaterial({color: col, roughness: .6}); wall(x, -FIELD_W / 2, 0.12, FIELD_W, 1.98, m); const glass = wall(x + (x < 1 ? 0.07 : -0.07), -FIELD_W / 2, 0.02, FIELD_W - 0.4, 1.2, wallMat); glass.position.y = 1.2; };
+  ds(-0.06, 0x24479a); ds(FIELD_L + 0.06, 0x9a2430);
+
+  buildRobot();
+  const tg = new THREE.BufferGeometry(); tg.setAttribute('position', new THREE.BufferAttribute(new Float32Array(3 * 2000), 3));
+  trail = new THREE.Line(tg, new THREE.LineBasicMaterial({color: 0xff4f00})); scene.add(trail);
+  const gg = new THREE.BufferGeometry(); gg.setAttribute('position', new THREE.BufferAttribute(new Float32Array(3 * 2000), 3));
+  ghost = new THREE.Line(gg, new THREE.LineDashedMaterial({color: 0xffffff, dashSize: 0.15, gapSize: 0.12, transparent: true, opacity: .45})); scene.add(ghost);
+  new ResizeObserver(resize).observe(stageEl); resize();
+  buildTrail(); updateScene(frameAt(time));
+}
+function buildRobot() {
+  robot = new THREE.Group(); scene.add(robot);
+  const alu = new THREE.MeshStandardMaterial({color: 0xb9bec5, metalness: .7, roughness: .35});
+  const dark = new THREE.MeshStandardMaterial({color: 0x26282c, roughness: .7});
+  const bump = new THREE.MeshStandardMaterial({color: 0x2b63d9, roughness: .85});
+  const neo = new THREE.MeshStandardMaterial({color: 0x9da3ab, metalness: .5, roughness: .4});
+  const box = (w, h, d, mat, x, y, z, parent = robot) => { const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat); m.position.set(x, y, z); m.castShadow = true; m.receiveShadow = true; parent.add(m); return m; };
+  const L = ROBOT_L - 0.16, W = ROBOT_W - 0.16;
+  // Şasi çerçevesi ve tabla
+  box(L, 0.05, 0.05, alu, 0, 0.1, W / 2); box(L, 0.05, 0.05, alu, 0, 0.1, -W / 2);
+  box(0.05, 0.05, W, alu, L / 2, 0.1, 0); box(0.05, 0.05, W, alu, -L / 2, 0.1, 0);
+  box(L - 0.05, 0.01, W - 0.05, new THREE.MeshStandardMaterial({color: 0x5d6168, roughness: .8}), 0, 0.08, 0);
+  // Tamponlar (mavi ittifak)
+  box(ROBOT_L, 0.13, 0.08, bump, 0, 0.12, ROBOT_W / 2 - 0.04); box(ROBOT_L, 0.13, 0.08, bump, 0, 0.12, -ROBOT_W / 2 + 0.04);
+  box(0.08, 0.13, ROBOT_W - 0.16, bump, ROBOT_L / 2 - 0.04, 0.12, 0); box(0.08, 0.13, ROBOT_W - 0.16, bump, -ROBOT_L / 2 + 0.04, 0.12, 0);
+  // Tekerlekler: sol 1,3 sağ 2,4
+  const wGeo = new THREE.CylinderGeometry(0.076, 0.076, 0.045, 28); wGeo.rotateX(Math.PI / 2);
+  const tread = new THREE.MeshStandardMaterial({color: 0x151517, roughness: .9});
+  for (const [x, side] of [[0.22, 1], [-0.22, 1], [0.22, -1], [-0.22, -1]]) {
+    const w = new THREE.Group(); w.position.set(x, 0.076, side * (W / 2 - 0.06)); robot.add(w);
+    const t = new THREE.Mesh(wGeo, tread); t.castShadow = true; w.add(t);
+    const hub = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.02, 0.05), alu); w.add(hub);
+    const hub2 = hub.clone(); hub2.rotation.z = Math.PI / 2; w.add(hub2);
+    w.userData.side = side; wheels.push(w);
+  }
+  // Şasi NEO'ları (4)
+  const nGeo = new THREE.CylinderGeometry(0.03, 0.03, 0.09, 16); nGeo.rotateX(Math.PI / 2);
+  for (const [x, z] of [[0.05, 1], [-0.05, 1], [0.05, -1], [-0.05, -1]]) { const m = new THREE.Mesh(nGeo, neo); m.position.set(x, 0.12, z * (W / 2 - 0.12)); m.castShadow = true; robot.add(m); }
+  // Elektronik: RoboRIO, akü, PDH
+  box(0.19, 0.035, 0.15, new THREE.MeshStandardMaterial({color: 0xd8dade}), 0.18, 0.105, 0.12);
+  box(0.18, 0.17, 0.08, dark, -0.2, 0.17, 0.16);
+  box(0.24, 0.05, 0.12, new THREE.MeshStandardMaterial({color: 0x1d1f22}), 0.2, 0.11, -0.12);
+  // Kol kulesi
+  const pivotY = 0.52, pivotX = -0.12;
+  for (const z of [0.17, -0.17]) { box(0.05, pivotY - 0.08, 0.05, alu, pivotX, (pivotY + 0.08) / 2 + 0.02, z); box(0.25, 0.04, 0.04, alu, pivotX + 0.04, 0.3, z).rotation.z = -0.9; }
+  // Kol NEO'ları (5 ve 6) mil ucunda
+  const aGeo = new THREE.CylinderGeometry(0.032, 0.032, 0.1, 16); aGeo.rotateX(Math.PI / 2);
+  for (const z of [0.26, -0.26]) { const m = new THREE.Mesh(aGeo, neo); m.position.set(pivotX, pivotY, z); m.castShadow = true; robot.add(m); }
+  armPivot = new THREE.Group(); armPivot.position.set(pivotX, pivotY, 0); robot.add(armPivot);
+  const shaft = new THREE.Mesh(new THREE.CylinderGeometry(0.015, 0.015, 0.42, 12).rotateX(Math.PI / 2), alu); armPivot.add(shaft);
+  const armMat = new THREE.MeshStandardMaterial({color: 0xff4f00, roughness: .55});
+  for (const z of [0.13, -0.13]) box(0.72, 0.045, 0.03, armMat, 0.36, 0, z, armPivot);
+  box(0.04, 0.045, 0.3, armMat, 0.7, 0, 0, armPivot);
+  box(0.12, 0.09, 0.3, dark, 0.76, -0.03, 0, armPivot);
+  // Tırmanma (CIM, 7)
+  box(0.04, 0.5, 0.04, alu, -0.3, 0.33, -0.2);
+  climbHook = new THREE.Group(); climbHook.position.set(-0.3, 0.6, -0.2); robot.add(climbHook);
+  box(0.03, 0.18, 0.03, dark, 0, 0.09, 0, climbHook); box(0.08, 0.03, 0.03, dark, 0.03, 0.17, 0, climbHook);
+  const cim = new THREE.Mesh(new THREE.CylinderGeometry(0.032, 0.032, 0.11, 16), neo); cim.position.set(-0.3, 0.12, -0.1); cim.rotation.z = Math.PI / 2; robot.add(cim);
+}
+function resize() { if (!ren) return; const w = stageEl.clientWidth, h = stageEl.clientHeight; ren.setSize(w, h, false); cam.aspect = w / h; cam.updateProjectionMatrix(); }
+function buildTrail() {
+  if (!ghost || !F) return;
+  const pos = ghost.geometry.attributes.position.array; let k = 0;
+  const stepN = Math.max(1, Math.ceil(F.n / 1999));
+  for (let i = 0; i < F.n && k < 2000; i += stepN, k++) { pos[k * 3] = F.x[i]; pos[k * 3 + 1] = 0.02; pos[k * 3 + 2] = -F.y[i]; }
+  ghost.geometry.setDrawRange(0, k); ghost.geometry.attributes.position.needsUpdate = true; ghost.computeLineDistances(); ghost.userData.stepN = stepN;
+  const tp = trail.geometry.attributes.position.array; for (let j = 0; j < k * 3; j++) tp[j] = pos[j]; tp.forEach((v, j) => { if (j % 3 === 1) tp[j] = 0.025; });
+  trail.geometry.attributes.position.needsUpdate = true;
+}
+const camTarget = window.THREE ? new THREE.Vector3() : null, camPos = window.THREE ? new THREE.Vector3() : null;
+function setCam(m) { camMode = m; document.querySelectorAll('[data-cam]').forEach(b => b.setAttribute('aria-pressed', b.dataset.cam === m)); }
+document.querySelectorAll('[data-cam]').forEach(b => b.addEventListener('click', () => setCam(b.dataset.cam)));
+function updateScene(i) {
+  if (!robot) return;
+  const x = samp(F.x, time), y = samp(F.y, time), h = samp(F.h, time);
+  robot.position.set(x, 0, -y); robot.rotation.y = h;
+  armPivot.rotation.z = samp(F.arm, time) * Math.PI / 180;
+  const wr = samp(F.wr, time), wl = samp(F.wl, time);
+  for (const w of wheels) w.rotation.z = -(w.userData.side > 0 ? wr : wl) / 0.076;
+  climbHook.position.y = 0.6 + Math.min(0.25, F.climb[i] * 0.1);
+  trail.geometry.setDrawRange(0, Math.floor(i / (ghost.userData.stepN || 1)) + 1);
+}
+function camStep() {
+  const x = samp(F.x, time), y = samp(F.y, time), h = samp(F.h, time);
+  if (camMode === 'follow') { camPos.set(x - Math.cos(h) * 3.4 + Math.sin(h) * 1.2, 2.1, -y + Math.sin(h) * 3.4 + Math.cos(h) * 1.2); camTarget.set(x, 0.4, -y); }
+  else if (camMode === 'top') { camPos.set(FIELD_L / 2, 15.5, -FIELD_W / 2 + 0.01); camTarget.set(FIELD_L / 2, 0, -FIELD_W / 2); }
+  else if (camMode === 'side') { camPos.set(x, 1.3, 2.6); camTarget.set(x, 0.45, -y); }
+  if (camMode !== 'free') { cam.position.lerp(camPos, 0.06); ctl.target.lerp(camTarget, 0.2); }
+  ctl.update();
+}
+let last = performance.now();
+function loop(now) {
+  const dt = Math.min(0.1, (now - last) / 1000); last = now;
+  if (playing) { time += dt * speed; const end = (F.n - 1) * DT; if (time >= end) { time = end; setPlaying(false); } update(); }
+  if (ren) { camStep(); ren.render(scene, cam); }
+  requestAnimationFrame(loop);
+}
+
+fillSet();
+rebuild(false);
+init3d();
+requestAnimationFrame(loop);
+}
+</script>
+</body>
+</html>
